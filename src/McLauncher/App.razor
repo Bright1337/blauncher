@@ -1,0 +1,53 @@
+<div class="shell @(collapsed ? "compact" : "")" lang="@T.Language" @key="T.Language">
+    <TitleBar Collapsed="collapsed" Toggle="() => collapsed = !collapsed" Profile='() => page = "Profile"' />
+    <Sidebar Active="@(page)" Open="key => page = key" />
+    <main>
+        <section @key="page">
+            <h1>@T[page]</h1>
+            @if (page == "Settings")
+            {
+                <label>@T["Language"]
+                    <select value="@T.Language" @onchange="e => T.Select(e.Value!.ToString()!)">
+                        @foreach (var language in T.Languages)
+                        {
+                            <option value="@language.Language">@language.Description</option>
+                        }
+                    </select>
+                </label>
+            }
+            else if (page is "Profile" or "Discover")
+            {
+                <p>@T["Empty"]</p>
+            }
+            else
+            {
+                <div class="row">
+                    <h2>@T["Preview"]</h2>
+                    @if (page == "Home")
+                    {
+                        <button @onclick='() => page = "Library"'>@T["ViewAll"] <Icon Name="Next"/></button>
+                    }
+                </div>
+                <div class="cards">
+                    @foreach (var item in SampleInstance.Recent.Where(i => page is "Home" or "Library" || page == i.Name))
+                    {
+                        <button class="card" disabled="@(page == item.Name)" @onclick="() => page = item.Name">
+                            <div class="art @item.Theme"></div>
+                            <strong>@item.Name</strong>
+                            <span>@item.Version</span>
+                        </button>
+                    }
+                </div>
+            }
+            @if (page != "Home")
+            {
+                <button class="back" @onclick='() => page = "Home"'>@T["Back"]</button>
+            }
+        </section>
+    </main>
+</div>
+
+@code {
+    bool collapsed;
+    string page = "Home";
+}

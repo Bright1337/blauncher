@@ -1,0 +1,95 @@
+* { box-sizing: border-box }
+body {
+    margin: 0;
+    background: #17191e;
+    color: #eef1f6;
+    font: 15px/1.45 "Segoe UI", "Noto Sans", sans-serif;
+    color-scheme: dark;
+    user-select: none;
+    --green: #67e5a3;
+    --muted: #a3acbb;
+}
+.shell {
+    display: grid;
+    grid-template: 56px minmax(0,1fr) / 226px minmax(0,1fr);
+    height: 100vh;
+}
+.compact { grid-template-columns: 68px minmax(0,1fr) }
+button, select {
+    font: inherit;
+    font-weight: 600;
+    color: #c1c8d4;
+    background: transparent;
+    border: 0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+}
+button { display: flex; align-items: center; gap: 12px }
+button:enabled:hover, select, .back { background: #343942; color: white }
+button:focus-visible { outline: 2px solid var(--green); outline-offset: -2px }
+svg, i { flex: none }
+header { grid-column: 1/-1; display: flex; align-items: center; padding-right: 7px }
+header button { justify-content: center; width: 42px; height: 38px }
+.avatar { margin: 0 15px; width: 38px; border-radius: 50%; overflow: hidden; background: #314344; padding: 0 }
+.avatar svg { width: 100% }
+.drag { flex: 1; padding: 17px 10px; font-weight: 700; overflow: hidden; text-overflow: ellipsis }
+.close:enabled:hover { background: #bc394b }
+aside { min-height: 0; display: flex; flex-direction: column; padding: 8px 10px 12px }
+nav { overflow-y: auto; flex: 1; scrollbar-width: thin }
+aside button { width: 100%; margin-bottom: 4px; min-height: 46px; padding-left: 14px; text-align: left }
+aside span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.active { color: var(--green); background: #203931 }
+hr { border: none; border-top: 1px solid #30333b; margin: 16px 8px }
+small { display: block; margin: 0 14px 10px; color: var(--muted); font-weight: 600 }
+.compact aside span, .compact small { display: none }
+.compact nav { scrollbar-width: none }
+main { background: #22252c; border-radius: 20px 0 0; overflow: auto }
+section { max-width: 1440px; margin: auto; padding: clamp(16px,4vw,54px); overflow-wrap: anywhere }
+h1 { margin: 0 0 26px; font-size: clamp(24px,3vw,34px); letter-spacing: -.03em }
+h2 { font-size: 18px; margin: 0 }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 14px }
+.row button { color: var(--green); font-size: 14px }
+.cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,224px),1fr)); gap: 20px }
+.card { display: block; padding: 0 0 18px; text-align: left; overflow: hidden; background: #2d313a; border-radius: 15px; max-width: 480px }
+.card:disabled { cursor: default }
+.card strong, .card span { display: block; margin: 0 18px }
+.card strong { font-size: 18px; color: white; margin-bottom: 3px }
+.card span, p { color: var(--muted); font-weight: 400 }
+.back, select { margin: 24px 8px 0 0 }
+select { display: block; max-width: 100% }
+
+/* Layered block landscapes shared by thumbnails and library covers. */
+.forest { --sky: #81d8c8; --light: #cfefab; --far: #439785; --near: #165853 }
+.sunset { --sky: #f99274; --light: #ffda8d; --far: #d46655; --near: #733854 }
+.dusk { --sky: #8777df; --light: #f3add6; --far: #7657ae; --near: #392e73 }
+.art {
+    display: block;
+    position: relative;
+    background: radial-gradient(circle at 68% 39%, #fff8cc 0 8%, transparent 8.5%),
+        linear-gradient(var(--sky),var(--light) 80%);
+}
+.card .art { aspect-ratio: 2; margin-bottom: 16px }
+i.art { width: 24px; height: 24px; border-radius: 6px; overflow: hidden; margin: 0 -2px }
+.art::before, .art::after { content: ""; position: absolute; inset: 0 }
+.art::before {
+    background: var(--far);
+    clip-path: polygon(0 42%,14% 42%,14% 31%,24% 31%,24% 44%,32% 44%,32% 56%,44% 56%,44% 66%,76% 66%,76% 54%,89% 54%,89% 40%,100% 40%,100% 100%,0 100%);
+}
+.art::after {
+    background: var(--near);
+    clip-path: polygon(0 54%,10% 54%,10% 64%,22% 64%,22% 77%,39% 77%,39% 86%,56% 86%,56% 77%,72% 77%,72% 69%,87% 69%,87% 60%,100% 60%,100% 100%,0 100%);
+}
+@media (max-width: 640px) {
+    .shell:not(.compact) aside { grid-area: 2/1/3/3; width: 226px; z-index: 1; background: #17191e; box-shadow: 12px 0 30px #0005 }
+    .shell:not(.compact) main { grid-area: 2/1/3/3; margin-left: 68px }
+}
+.edge { position: fixed; z-index: 2 }
+.North, .South { height: 5px; inset-inline: 9px; cursor: ns-resize }
+.West, .East { width: 5px; inset-block: 9px; cursor: ew-resize }
+.NorthWest, .SouthEast { width: 9px; height: 9px; cursor: nwse-resize }
+.NorthEast, .SouthWest { width: 9px; height: 9px; cursor: nesw-resize }
+.North, .NorthWest, .NorthEast { top: 0 }
+.South, .SouthWest, .SouthEast { bottom: 0 }
+.West, .NorthWest, .SouthWest { left: 0 }
+.East, .NorthEast, .SouthEast { right: 0 }

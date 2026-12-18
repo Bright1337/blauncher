@@ -1,0 +1,26 @@
+<aside>
+    <nav>
+        @foreach (var key in new[] { "Home", "Library", "Discover" })
+        {
+            <button title="@T[key]" class="@(Active == key ? "active" : "")" @onclick="() => Open.InvokeAsync(key)">
+                <Icon Name="@key"/><span>@T[key]</span>
+            </button>
+        }
+        <hr/>
+        <small>@T["Recent"]</small>
+        @foreach (var item in SampleInstance.Recent)
+        {
+            <button title="@item.Name" class="@(Active == item.Name ? "active" : "")" @onclick="() => Open.InvokeAsync(item.Name)">
+                <i class="art @item.Theme"></i><span>@item.Name</span>
+            </button>
+        }
+    </nav>
+    <button title="@T["Settings"]" class="@(Active == "Settings" ? "active" : "")" @onclick='() => Open.InvokeAsync("Settings")'>
+        <Icon Name="Settings"/><span>@T["Settings"]</span>
+    </button>
+</aside>
+
+@code {
+    [Parameter] public string Active { get; set; } = "";
+    [Parameter] public EventCallback<string> Open { get; set; }
+}

@@ -1,0 +1,23 @@
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="@Paths[Name]" />
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    static readonly Dictionary<string,string> Paths = new()
+    {
+        ["Home"] = "M3 10 12 3 21 10V21H15V14H9V21H3Z",
+        ["Library"] = "M4 4V20M9 4V20M14 5L20 20",
+        ["Discover"] = "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M16 8l-2 6-6 2 2-6Z",
+        ["Settings"] = "M10 2h4l.6 3 2 .9 2.8-1 2 3.5-2.2 2v3.2l2.2 2-2 3.5-2.8-1-2 .9-.6 3h-4l-.6-3-2-.9-2.8 1-2-3.5 2.2-2v-3.2l-2.2-2 2-3.5 2.8 1 2-.9Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",
+        ["Collapse"] = "M3 4H21V20H3Z M9 4V20 M16 9L13 12 16 15",
+        ["Expand"] = "M3 4H21V20H3Z M9 4V20 M14 9L17 12 14 15",
+        ["Minimize"] = "M5 12H19",
+        ["Maximize"] = "M5 5H19V19H5Z",
+        ["Restore"] = "M4 8H16V20H4Z M8 8V4H20V16H16",
+        ["Close"] = "M6 6L18 18 M18 6L6 18",
+        ["Next"] = "M5 12H19 M13 6L19 12 13 18"
+    };
+}

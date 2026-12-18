@@ -1,0 +1,27 @@
+{
+  "header": {
+    "version": "1.0",
+    "author": "Codex",
+    "language": "en-US",
+    "description": "English (United States)"
+  },
+  "strings": {
+    "Home": "Home",
+    "Library": "Library",
+    "Discover": "Discover",
+    "Recent": "Recent instances",
+    "Settings": "Settings",
+    "Profile": "Player profile",
+    "Collapse": "Collapse sidebar",
+    "Expand": "Expand sidebar",
+    "Minimize": "Minimize",
+    "Maximize": "Maximize",
+    "Restore": "Restore",
+    "Close": "Close",
+    "Language": "Language",
+    "Preview": "Sample instances",
+    "Empty": "This section is still in development.",
+    "ViewAll": "View library",
+    "Back": "Back to home"
+  }
+}
