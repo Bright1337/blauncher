@@ -1,5 +1,6 @@
 using McLauncher.Installation;
 using McLauncher.Platform;
+using McLauncher.Updates;
 
 static void Check(bool success, string message)
 {
@@ -43,8 +44,44 @@ try
     catch (IOException) { }
     Check(!File.Exists(target) && File.Exists(Path.Combine(folder, "config.json")), "Rollback");
     Console.WriteLine("Installer checks passed.");
+    foreach (var (body, expected) in new (string, string?)[]
+    {
+        ("""{"tag_name":"v1.10.0"}""", "v1.10.0"),
+        ("""{"tag_name":"2.0.0"}""", "2.0.0"),
+        ("""{"tag_name":"v1.9.0"}""", null),
+        ("""{"tag_name":"v1.8.9"}""", null),
+        ("""{"tag_name":"v2.0.0","prerelease":true}""", null),
+        ("""{"tag_name":"v2.0.0","draft":true}""", null),
+        ("""{"tag_name":"invalid"}""", null),
+        ("bad json", null), ("404", null), ("offline", null)
+    })
+    {
+        var handler = new ReleaseResponse(body);
+        using var client = new HttpClient(handler);
+        var updates = new GitHubUpdates(client, new Version(1, 9, 0, 0), null);
+        Check(await updates.LatestUpdate == expected, body);
+        Check(await updates.LatestUpdate == expected && handler.Count == 1, "Cached check");
+    }
+    Console.WriteLine("Release checks passed.");
 }
 finally
 {
     root.Delete(recursive: true);
+}
+
+sealed class ReleaseResponse(string body) : HttpMessageHandler
+{
+    public int Count { get; private set; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Count++;
+        if (request.RequestUri?.AbsolutePath != "/repos/Bright1337/blauncher/releases/latest")
+            throw new Exception("Unexpected release URL");
+        if (body == "offline") throw new HttpRequestException();
+        return Task.FromResult(new HttpResponseMessage(body == "404"
+            ? System.Net.HttpStatusCode.NotFound : System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(body)
+        });
+    }
 }

@@ -1,4 +1,5 @@
 @inject IWindowControls Window
+@inject McLauncher.Updates.IReleaseCheck Updates
 @implements IDisposable
 
 <header>
@@ -34,15 +35,18 @@
 
 @code {
     [Parameter] public bool Setup { get; set; }
-    // Pass a newer GitHub release version from the shell when the feed is available.
-    [Parameter] public string? AvailableVersion { get; set; }
+    string? AvailableVersion;
     [Parameter] public bool Collapsed { get; set; }
     [Parameter] public EventCallback Toggle { get; set; }
     [Parameter] public EventCallback Profile { get; set; }
     string ToggleLabel => T[Collapsed ? "Expand" : "Collapse"];
     string Zoom => Window.Maximized ? "Restore" : "Maximize";
 
-    protected override void OnInitialized() => Window.Changed += Refresh;
+    protected override async Task OnInitializedAsync()
+    {
+        Window.Changed += Refresh;
+        if (!Setup) AvailableVersion = await Updates.LatestUpdate;
+    }
     void Refresh() => _ = InvokeAsync(StateHasChanged);
     public void Dispose() => Window.Changed -= Refresh;
 
