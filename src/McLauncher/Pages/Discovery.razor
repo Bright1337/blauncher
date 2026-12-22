@@ -1,0 +1,16 @@
+﻿@using McLauncher.ModDex
+<div class="discovery-cards">
+    @foreach (var modPack in _modPacks)
+    {
+        <Card ModPack="modPack"/>
+    }
+</div>
+
+@code {
+    private List<ModPack> _modPacks = [];
+    
+    protected override async Task OnInitializedAsync()
+    {
+        _modPacks = await ConnectorMd.GetAllPacks();
+    }
+}
