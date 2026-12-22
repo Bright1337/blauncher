@@ -2,17 +2,24 @@
 @implements IDisposable
 
 <header>
-    <button class="avatar" title="@T["Profile"]" aria-label="@T["Profile"]" @onclick="Profile">
-        <svg viewBox="0 0 10 10" aria-hidden="true">
-            <path fill="#69ddab" d="M1 2h8v8H1z"/>
-            <path fill="#195c54" d="M1 2h8v3H7V4H5v1H3v1H1zM2 9h6v1H2z"/>
-            <path fill="#102631" d="M3 6h1v1H3zM6 6h1v1H6z"/>
-        </svg>
-    </button>
-    <button title="@ToggleLabel" aria-label="@ToggleLabel" @onclick="Toggle">
-        <Icon Name="@(Collapsed ? "Expand" : "Collapse")"/>
-    </button>
+    @if (!Setup)
+    {
+        <button class="avatar" title="@T["Profile"]" aria-label="@T["Profile"]" @onclick="Profile">
+            <svg viewBox="0 0 10 10" aria-hidden="true">
+                <path fill="#69ddab" d="M1 2h8v8H1z"/>
+                <path fill="#195c54" d="M1 2h8v3H7V4H5v1H3v1H1zM2 9h6v1H2z"/>
+                <path fill="#102631" d="M3 6h1v1H3zM6 6h1v1H6z"/>
+            </svg>
+        </button>
+        <button title="@ToggleLabel" aria-label="@ToggleLabel" @onclick="Toggle">
+            <Icon Name="@(Collapsed ? "Expand" : "Collapse")"/>
+        </button>
+    }
     <div class="drag" @onmousedown="Start">McLauncher</div>
+    @if (!Setup && AvailableVersion != null)
+    {
+        <span class="update" role="status">@T["UpdateAvailable"] @AvailableVersion</span>
+    }
     <button title="@T["Minimize"]" aria-label="@T["Minimize"]" @onclick="Window.Minimize"><Icon Name="Minimize"/></button>
     <button title="@T[Zoom]" aria-label="@T[Zoom]" @onclick="Window.ToggleMaximize"><Icon Name="@Zoom"/></button>
     <button class="close" title="@T["Close"]" aria-label="@T["Close"]" @onclick="Window.Close"><Icon Name="Close"/></button>
@@ -26,6 +33,9 @@
 }
 
 @code {
+    [Parameter] public bool Setup { get; set; }
+    // Pass a newer GitHub release version from the shell when the feed is available.
+    [Parameter] public string? AvailableVersion { get; set; }
     [Parameter] public bool Collapsed { get; set; }
     [Parameter] public EventCallback Toggle { get; set; }
     [Parameter] public EventCallback Profile { get; set; }

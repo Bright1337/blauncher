@@ -11,6 +11,7 @@ public interface IWindowControls
     void Minimize();
     void ToggleMaximize();
     void Close();
+    Task<string?> PickFolder(string title, string initial);
     void Begin(Edge edge, int x, int y);
 }
 
@@ -36,6 +37,11 @@ public sealed class WindowControls : IWindowControls
     public void Minimize() => window.Minimized = true;
     public void ToggleMaximize() => window.Maximized = !window.Maximized;
     public void Close() => window.Close();
+    public async Task<string?> PickFolder(string title, string initial)
+    {
+        var folders = await window.ShowOpenFolderAsync(title, Directory.Exists(initial) ? initial : "", false);
+        return folders?.FirstOrDefault();
+    }
 
     public void Begin(Edge edge, int x, int y) => window.Invoke(() =>
     {

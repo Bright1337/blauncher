@@ -1,0 +1,114 @@
+@inject IInstallation Installer
+@inject IJavaDiscovery Discovery
+@inject IWindowControls Window
+
+<div class="shell setup" lang="@T.Language">
+    <TitleBar Setup="true" />
+    <main>
+        <section>
+            <small>@(javaStep ? "02" : "01") / 02</small>
+            <h1>@T[javaStep ? "ChooseJava" : "InstallTitle"]</h1>
+            <fieldset disabled="@busy">
+                @if (!javaStep)
+                {
+                    <label for="install">@T["InstallPath"]</label>
+                    <div class="location">
+                        <input id="install" @bind="folder" @bind:event="oninput" />
+                        <button @onclick="PickInstall">@T["Browse"]</button>
+                    </div>
+                    <label for="instances">@T["InstancesPath"]</label>
+                    <div class="location">
+                        <input id="instances" @bind="Instances" @bind:event="oninput" />
+                        <button @onclick="PickInstances">@T["Browse"]</button>
+                    </div>
+                    <button class="reset" @onclick="() => custom = null">@T["UseDefault"]</button>
+                }
+                else
+                {
+                    @foreach (var policy in Enum.GetValues<JavaPolicy>())
+                    {
+                        <label class="policy">
+                            <input type="radio" name="java" checked="@(java == policy)" @onchange="() => java = policy" />
+                            @T[policy.ToString()]
+                        </label>
+                    }
+                    <h2>@T["Detected"]</h2>
+                    @if (runtimes == null || runtimes.Count == 0)
+                    {
+                        <p>@T[runtimes == null ? "Scanning" : "NoJava"]</p>
+                    }
+                    else
+                    {
+                        @foreach (var runtime in runtimes)
+                        {
+                            <p class="runtime"><strong>Java @runtime.Version</strong> @runtime.Executable</p>
+                        }
+                    }
+                }
+                @if (error != null)
+                {
+                    <p role="alert">@error</p>
+                }
+                <footer>
+                    @if (javaStep)
+                    {
+                        <button @onclick="Previous">@T["Previous"]</button>
+                        <button class="primary" @onclick="Install">@T[busy ? "Installing" : "Install"]</button>
+                    }
+                    else
+                    {
+                        <button class="primary" @onclick="Next">@T["Continue"] <Icon Name="Next"/></button>
+                    }
+                </footer>
+            </fieldset>
+        </section>
+    </main>
+</div>
+
+@code {
+    [Parameter] public EventCallback Completed { get; set; }
+    string folder = "";
+    string? custom, error;
+    bool javaStep, busy;
+    JavaPolicy java = JavaPolicy.PreferSystem;
+    List<JavaRuntime>? runtimes;
+    string Instances
+    {
+        get => custom ?? Path.Combine(folder, "instances");
+        set => custom = value;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        folder = Installer.DefaultPath;
+        runtimes = await Discovery.FindAsync();
+    }
+
+    async Task PickInstall() => folder = await Window.PickFolder(T["InstallPath"], folder) ?? folder;
+    async Task PickInstances() => custom = await Window.PickFolder(T["InstancesPath"], Instances) ?? custom;
+    void Previous() { javaStep = false; error = null; }
+
+    void Next()
+    {
+        javaStep = Path.IsPathFullyQualified(folder) && Path.IsPathFullyQualified(Instances);
+        error = javaStep ? null : T["AbsolutePaths"];
+    }
+
+    async Task Install()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (await Installer.InstallAsync(new(folder, Instances, java))) Window.Close();
+            else await Completed.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or System.ComponentModel.Win32Exception)
+        {
+            error = $"{T["InstallFailed"]} {ex.Message}";
+        }
+        finally { busy = false; }
+    }
+}

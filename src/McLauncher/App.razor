@@ -1,3 +1,9 @@
+@inject StartupMode Startup
+@if (Startup.Setup && !installed)
+{
+    <InstallWizard Completed="() => installed = true" />
+    return;
+}
 <div class="shell @(collapsed ? "compact" : "")" lang="@T.Language" @key="T.Language">
     <TitleBar Collapsed="collapsed" Toggle="() => collapsed = !collapsed" Profile='() => page = "Profile"' />
     <Sidebar Active="@(page)" Open="key => page = key" />
@@ -48,6 +54,7 @@
 </div>
 
 @code {
+    bool installed;
     bool collapsed = true;
     string page = "Home";
 }
