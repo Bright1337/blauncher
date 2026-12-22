@@ -1,0 +1,52 @@
+name: Build launcher
+
+on:
+  push:
+    branches: [master, 'codex/**']
+    tags: ['v*']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            executable: McLauncher.exe
+          - os: ubuntu-latest
+            rid: linux-x64
+            executable: McLauncher
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run checks
+        run: dotnet run --project tests/InstallerChecks -c Release
+      - name: Publish single executable
+        shell: bash
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            args+=("-p:Version=${GITHUB_REF_NAME#v}")
+          fi
+          dotnet publish src/McLauncher -c Release -r ${{ matrix.rid }} \
+            -p:PublishProfile=SingleFile -o dist "${args[@]}"
+          test -s dist/${{ matrix.executable }}
+          test "$(find dist -type f | wc -l)" -eq 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: BLauncher-${{ matrix.rid }}
+          path: dist/${{ matrix.executable }}
+          if-no-files-found: error
+          compression-level: 0

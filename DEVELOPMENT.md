@@ -19,7 +19,13 @@ The per-user install.json contains the installed folder path. Windows uses `%LOC
 
 Java discovery reads release metadata from JAVA_HOME, PATH and common installation directories. The default policy prefers a matching system Java major version. The other policies restrict selection to system or managed Java. Managed paths follow `java/<major>/bin` under the install folder. Runtime downloading and game startup are still pending.
 
-Run `dotnet run --project tests/InstallerChecks` to test setup in a temporary directory with simulated process launches. To preview the future GitHub update badge, pass `AvailableVersion="v1.1.0"` to the main TitleBar in App.razor. No update requests are made.
+Run `dotnet run --project tests/InstallerChecks` for isolated installation and release checks.
+
+## GitHub builds and updates
+
+The Build launcher workflow produces Windows and Linux x64 artifacts. Extract the executable from the Actions archive. On Linux run `chmod +x McLauncher` after extraction. Tag builds use `vMAJOR.MINOR.PATCH` as the executable version without the v prefix. Untagged builds use the project version (default 1.0.0). The workflow does not publish releases.
+
+The main window checks Bright1337/blauncher once per session for a newer stable GitHub release. While the repository is private, set BLAUNCHER_GITHUB_TOKEN in the launcher process environment to a personal token restricted to read-only Contents access for this repository. Never ship a token in a build. Public releases need no token. Missing access, network failures and unsupported tags leave the badge hidden.
 
 ## Translation packs
 

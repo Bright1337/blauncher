@@ -3,6 +3,7 @@ using McLauncher;
 using McLauncher.Installation;
 using McLauncher.Localization;
 using McLauncher.Platform;
+using McLauncher.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using Photino.Blazor;
 
@@ -25,6 +26,10 @@ internal static class Program
         builder.Services.AddSingleton(new StartupMode(setup));
         builder.Services.AddSingleton<IInstallation>(installation);
         builder.Services.AddSingleton<IJavaDiscovery, JavaDiscovery>();
+        builder.Services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromSeconds(8) });
+        builder.Services.AddSingleton<IReleaseCheck>(services => new GitHubUpdates(
+            services.GetRequiredService<HttpClient>(), typeof(Program).Assembly.GetName().Version!,
+            Environment.GetEnvironmentVariable("BLAUNCHER_GITHUB_TOKEN")));
         var executableFolder = Path.GetDirectoryName(Environment.ProcessPath!)!;
         builder.Services.AddSingleton(new Translations("Localization", CultureInfo.CurrentUICulture.Name,
             Path.Combine(executableFolder, "Localization")));
