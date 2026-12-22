@@ -13,7 +13,9 @@ internal static class Program
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         var builder = PhotinoBlazorAppBuilder.CreateDefault();
         builder.RootComponents.Add<App>("app");
-        builder.Services.AddSingleton(new Translations("Localization", CultureInfo.CurrentUICulture.Name));
+        var executableFolder = Path.GetDirectoryName(Environment.ProcessPath!)!;
+        builder.Services.AddSingleton(new Translations("Localization", CultureInfo.CurrentUICulture.Name,
+            Path.Combine(executableFolder, "Localization")));
         Photino.NET.PhotinoWindow main = null!;
         builder.Services.AddSingleton<IWindowControls>(_ => new WindowControls(main));
         var app = builder.Build();

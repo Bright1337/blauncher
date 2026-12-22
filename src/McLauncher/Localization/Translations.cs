@@ -12,10 +12,18 @@ public sealed class Translations
     public string Language { get; private set; }
     public IEnumerable<Header> Languages => packs.Values.Select(p => p.Header);
 
-    public Translations(string folder, string language)
+    public Translations(string folder, string language, string externalFolder)
     {
         english = Read(Path.Combine(folder, "en-US.json"));
         packs.Add("en-US", english);
+        if (Directory.Exists(externalFolder) && Path.GetFullPath(folder) != externalFolder)
+            LoadPacks(externalFolder);
+        LoadPacks(folder);
+        Language = packs.ContainsKey(language) ? language : "en-US";
+    }
+
+    void LoadPacks(string folder)
+    {
         foreach (var file in Directory.EnumerateFiles(folder, "*.json").Order())
         {
             if (Path.GetFileName(file) == "en-US.json") continue;
@@ -29,7 +37,6 @@ public sealed class Translations
                 Console.Error.WriteLine($"{file}: {ex.Message}");
             }
         }
-        Language = packs.ContainsKey(language) ? language : "en-US";
     }
 
     static Pack Read(string file)
