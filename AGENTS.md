@@ -20,5 +20,13 @@
 - Make small, meaningful commits.
 - Run relevant tests before committing.
 - Never squash or rewrite existing history without permission.
-- Never push without permission.
+- Only push within the permissions below.
 - Inspect staged changes before committing. Exclude credentials, player data and build output.
+
+## GitHub permissions
+- Use https://github.com/Bright1337/blauncher as origin. These permissions apply only to this repository and work requested by the user.
+- Fetch and pull changes. Prefer fast-forward pulls and preserve local work.
+- Create and push development branches. Ask before pushing directly to main or the default branch.
+- Create and manage issues and pull requests. Ask before merging into the default branch.
+- Configure GitHub Actions. Keep workflow permissions minimal and never commit secrets.
+- Ask before publishing releases, force-pushing or deleting remote branches.
