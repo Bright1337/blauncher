@@ -2,12 +2,15 @@ using McLauncher.Installation;
 using McLauncher.Components;
 using McLauncher.Localization;
 using McLauncher.ModDex;
+using McLauncher.Instances;
+using McLauncher.Pages;
 using McLauncher.Platform;
 using McLauncher.Updates;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 using System.Net;
 using System.Text.Json;
 
@@ -83,10 +86,210 @@ try
     }
     Console.WriteLine("Release checks passed.");
 
+    var defaultInstances = Path.Combine(root.FullName, "library-default");
+    var customInstances = Path.Combine(root.FullName, "library-custom");
+    Directory.CreateDirectory(defaultInstances);
+    Directory.CreateDirectory(customInstances);
+    File.WriteAllText(Path.Combine(defaultInstances, "default.json"),
+        """{"name":"Default instance","icon":"https://example.test/icon.png","game-version":"1.21.1","mods":[]}""");
+    File.WriteAllText(Path.Combine(defaultInstances, "broken.json"), "not json");
+    File.WriteAllText(Path.Combine(customInstances, "custom.json"), """{"name":"Custom instance","mods":[]}""");
+    var instanceRepository = new InstanceRepository(defaultInstances,
+        () => new LauncherConfig(folder, customInstances, JavaPolicy.PreferSystem));
+    var instanceResult = await instanceRepository.GetInstancesAsync();
+    Check(instanceResult.Instances.Select(instance => instance.Name).ToHashSet().SetEquals(
+        ["Default instance", "Custom instance"]), "Instances load from default and configured folders");
+    Check(instanceResult.HasErrors, "Malformed instance files are reported without hiding valid instances");
+
+    var duplicatePathRepository = new InstanceRepository(defaultInstances,
+        () => new LauncherConfig(folder, defaultInstances, JavaPolicy.PreferSystem));
+    var duplicatePathResult = await duplicatePathRepository.GetInstancesAsync();
+    Check(duplicatePathResult.Instances.Count == 1, "A shared default and configured folder is scanned once");
+
+    var missingRepository = new InstanceRepository(Path.Combine(root.FullName, "missing-default"),
+        () => new LauncherConfig(folder, Path.Combine(root.FullName, "missing-custom"), JavaPolicy.PreferSystem));
+    var missingResult = await missingRepository.GetInstancesAsync();
+    Check(missingResult.Instances.Count == 0 && !missingResult.HasErrors,
+        "Missing instance folders are treated as an empty library");
+    var emptyDefault = Path.Combine(root.FullName, "library-empty-default");
+    var emptyCustom = Path.Combine(root.FullName, "library-empty-custom");
+    Directory.CreateDirectory(emptyDefault);
+    Directory.CreateDirectory(emptyCustom);
+    var emptyRepository = new InstanceRepository(emptyDefault,
+        () => new LauncherConfig(folder, emptyCustom, JavaPolicy.PreferSystem));
+    var emptyResult = await emptyRepository.GetInstancesAsync();
+    Check(emptyResult.Instances.Count == 0 && !emptyResult.HasErrors,
+        "Existing empty instance folders are treated as an empty library");
+
+    const string forgeMetadata = """
+        <metadata>
+          <versioning>
+            <versions>
+              <version>1.21.1-52.0.38</version>
+              <version>1.21.1-52.1.0</version>
+              <version>1.20-46.0.14</version>
+              <version>1.7.10-10.13.4.1614-1.7.10</version>
+              <version>invalid</version>
+            </versions>
+          </versioning>
+        </metadata>
+        """;
+    var forgeHandler = new ModDexResponse((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(forgeMetadata)
+    }));
+    using var forgeClient = new HttpClient(forgeHandler);
+    var forgeCatalog = new ForgeVersionCatalog(forgeClient);
+    var forgeMinecraftVersions = await forgeCatalog.GetVersionsAsync();
+    Check(forgeHandler.Requests.Single().AbsoluteUri == ForgeVersionCatalog.MetadataUrl
+        && forgeMinecraftVersions.Select(version => version.MinecraftVersion)
+            .SequenceEqual(["1.21.1", "1.20", "1.7.10"]),
+        "Forge catalog groups and sorts Minecraft versions with available Forge builds");
+    Check(forgeMinecraftVersions[0].ForgeVersions.SequenceEqual(["52.1.0", "52.0.38"])
+        && forgeMinecraftVersions[2].ForgeVersions.Single() == "10.13.4.1614-1.7.10",
+        "Forge catalog sorts builds and preserves legacy suffixes");
+
+    var failedForgeHandler = new ModDexResponse((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+    using var failedForgeClient = new HttpClient(failedForgeHandler);
+    var forgeFailureReported = false;
+    try
+    {
+        await new ForgeVersionCatalog(failedForgeClient).GetVersionsAsync();
+    }
+    catch (HttpRequestException)
+    {
+        forgeFailureReported = true;
+    }
+    Check(forgeFailureReported, "Forge catalog reports HTTP failures for the UI to retry");
+
+    const string neoForgeMetadata = """
+        <metadata><versioning><versions>
+          <version>26.1.0.5-beta</version>
+          <version>26.1.0.5</version>
+          <version>21.1.172</version>
+          <version>21.0.150</version>
+          <version>invalid</version>
+        </versions></versioning></metadata>
+        """;
+    const string legacyNeoForgeMetadata = """
+        <metadata><versioning><versions>
+          <version>1.20.1-47.1.106</version>
+          <version>invalid</version>
+        </versions></versioning></metadata>
+        """;
+    const string loaderJson = """
+        [
+          {"loader":{"version":"0.20.1","stable":true}},
+          {"loader":{"version":"0.20.0","stable":true}},
+          {"loader":{"version":"0.20.1","stable":true}}
+        ]
+        """;
+    var loaderHandler = new ModDexResponse((request, _) =>
+    {
+        var uri = request.RequestUri!;
+        var body = uri.AbsoluteUri switch
+        {
+            LoaderVersionCatalog.NeoForgeMetadataUrl => neoForgeMetadata,
+            LoaderVersionCatalog.NeoForgeLegacyMetadataUrl => legacyNeoForgeMetadata,
+            LoaderVersionCatalog.FabricGameVersionsUrl => """
+                [{"version":"26.1","stable":true},{"version":"26.1-pre-1","stable":false},{"version":"1.21.1","stable":true}]
+                """,
+            LoaderVersionCatalog.FabricLoaderVersionsUrl + "1.21.1" => loaderJson,
+            LoaderVersionCatalog.QuiltGameVersionsUrl => """
+                [{"version":"26.1","stable":true},{"version":"1.20.1","stable":false},{"version":"1.20.1","stable":true}]
+                """,
+            LoaderVersionCatalog.QuiltLoaderVersionsUrl + "26.1" => """
+                [{"loader":{"version":"0.30.0-beta.1"}},{"loader":{"version":"0.29.0"}}]
+                """,
+            LoaderVersionCatalog.QuiltLoaderVersionsUrl + "1.20.1" => "[]",
+            LoaderVersionCatalog.VanillaVersionsUrl => """
+                {"versions":[{"id":"26.1","type":"release"},{"id":"26.1-snapshot-1","type":"snapshot"},{"id":"1.21.1","type":"release"}]}
+                """,
+            _ => throw new Exception($"Unexpected loader URL: {uri}")
+        };
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+    });
+    using var loaderClient = new HttpClient(loaderHandler);
+    var loaderCatalog = new LoaderVersionCatalog(loaderClient);
+    var neoForgeMinecraftVersions = await loaderCatalog.GetMinecraftVersionsAsync(InstanceLoader.NeoForge);
+    Check(neoForgeMinecraftVersions.Select(version => version.MinecraftVersion)
+            .SequenceEqual(["26.1", "1.21.1", "1.21", "1.20.1"])
+        && neoForgeMinecraftVersions[0].LoaderVersions.SequenceEqual(["26.1.0.5", "26.1.0.5-beta"])
+        && neoForgeMinecraftVersions[1].LoaderVersions.SequenceEqual(["21.1.172"])
+        && neoForgeMinecraftVersions[3].LoaderVersions.SequenceEqual(["1.20.1-47.1.106"]),
+        "NeoForge catalog maps modern, legacy, and 1.20.1 artifact versions to compatible Minecraft versions");
+
+    var fabricMinecraftVersions = await loaderCatalog.GetMinecraftVersionsAsync(InstanceLoader.Fabric);
+    var fabricLoaderVersions = await loaderCatalog.GetLoaderVersionsAsync(InstanceLoader.Fabric, "1.21.1");
+    Check(fabricMinecraftVersions.Select(version => version.MinecraftVersion).SequenceEqual(["26.1", "1.21.1"])
+        && fabricLoaderVersions.SequenceEqual(["0.20.1", "0.20.0"])
+        && loaderHandler.Requests.Any(request => request.AbsoluteUri == LoaderVersionCatalog.FabricLoaderVersionsUrl + "1.21.1"),
+        "Fabric exposes stable game versions and game-specific deduplicated loader versions");
+
+    var quiltMinecraftVersions = await loaderCatalog.GetMinecraftVersionsAsync(InstanceLoader.Quilt);
+    var quiltLoaderVersions = await loaderCatalog.GetLoaderVersionsAsync(InstanceLoader.Quilt, "26.1");
+    var unavailableQuiltVersions = await loaderCatalog.GetLoaderVersionsAsync(InstanceLoader.Quilt, "1.20.1");
+    Check(quiltMinecraftVersions.Select(version => version.MinecraftVersion).SequenceEqual(["26.1", "1.20.1"])
+        && quiltLoaderVersions.SequenceEqual(["0.30.0-beta.1", "0.29.0"])
+        && unavailableQuiltVersions.Count == 0,
+        "Quilt versions are queried for the selected Minecraft version and empty compatibility results are retained");
+
+    var vanillaMinecraftVersions = await loaderCatalog.GetMinecraftVersionsAsync(InstanceLoader.Vanilla);
+    Check(vanillaMinecraftVersions.Select(version => version.MinecraftVersion).SequenceEqual(["26.1", "1.21.1"])
+        && vanillaMinecraftVersions.All(version => version.LoaderVersions.Count == 0),
+        "Vanilla uses Mojang release versions without a separate loader build");
+    Check(InstanceLoaderIdentifier.Create(InstanceLoader.Forge, "52.1.0") == "forge-52.1.0"
+        && InstanceLoaderIdentifier.Create(InstanceLoader.NeoForge, "21.1.172") == "neoforge-21.1.172"
+        && InstanceLoaderIdentifier.Create(InstanceLoader.Fabric, "0.20.1") == "fabric-0.20.1"
+        && InstanceLoaderIdentifier.Create(InstanceLoader.Quilt, "0.30.0") == "quilt-0.30.0"
+        && InstanceLoaderIdentifier.Create(InstanceLoader.Vanilla, string.Empty) == "vanilla",
+        "Each loader persists its identifier and selected version using the agreed format");
+
+    var failedLoaderHandler = new ModDexResponse((_, _) => Task.FromResult(
+        new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+    using var failedLoaderClient = new HttpClient(failedLoaderHandler);
+    var loaderFailureReported = false;
+    try
+    {
+        await new LoaderVersionCatalog(failedLoaderClient).GetMinecraftVersionsAsync(InstanceLoader.Fabric);
+    }
+    catch (HttpRequestException)
+    {
+        loaderFailureReported = true;
+    }
+    Check(loaderFailureReported, "Loader catalog reports HTTP failures to the form for retry");
+
+    var createdInstance = new InstanceData
+    {
+        Name = "Forge test instance",
+        Icon = new Uri("https://example.test/forge.png"),
+        Version = "1.21.1",
+        loader = "forge-52.1.0",
+        Mods = []
+    };
+    var saveInstancesPath = Path.Combine(root.FullName, "library-created");
+    var saveRepository = new InstanceRepository(defaultInstances,
+        () => new LauncherConfig(folder, saveInstancesPath, JavaPolicy.PreferSystem));
+    await saveRepository.SaveInstanceAsync(createdInstance);
+    await saveRepository.SaveInstanceAsync(createdInstance);
+    var savedInstances = (await saveRepository.GetInstancesAsync()).Instances
+        .Where(instance => instance.Name == createdInstance.Name).ToArray();
+    Check(savedInstances.Length == 2
+        && savedInstances.All(instance => instance.Version == "1.21.1"
+            && instance.loader == "forge-52.1.0"
+            && instance.Icon?.AbsoluteUri == "https://example.test/forge.png"
+            && instance.Mods.Length == 0),
+        "Instance repository saves optional icons, selected Forge metadata, and empty mods without overwriting");
+    Console.WriteLine("Instance repository checks passed.");
+
     var localizationFolder = Path.Combine(Directory.GetCurrentDirectory(), "src", "McLauncher", "Localization");
     using var componentServices = new ServiceCollection()
         .AddLogging()
         .AddSingleton(new Translations(localizationFolder, "en-US", localizationFolder))
+        .AddSingleton<IInstanceRepository>(instanceRepository)
+        .AddSingleton<IForgeVersionCatalog>(forgeCatalog)
+        .AddSingleton<ILoaderVersionCatalog>(loaderCatalog)
+        .AddSingleton<IJSRuntime, TestJSRuntime>()
         .BuildServiceProvider();
     await using (var renderer = new HtmlRenderer(componentServices, componentServices.GetRequiredService<ILoggerFactory>()))
     {
@@ -106,6 +309,33 @@ try
         var versionedPack = JsonSerializer.Deserialize<ModPack>("""{"name":"Versioned","minecraft_versions":["1.21.1"]}""")!;
         Check((await RenderCardAsync(versionedPack)).Contains("<span>1.21.1</span>", StringComparison.Ordinal),
             "Versioned modpack card renders its Minecraft version");
+
+        var library = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var component = await renderer.RenderComponentAsync<Library>();
+            return component.ToHtmlString();
+        });
+        Check(library.Contains("Default instance", StringComparison.Ordinal)
+            && library.Contains("Custom instance", StringComparison.Ordinal), "Library renders loaded instances");
+        Check(library.Contains("Some instances could not be loaded.", StringComparison.Ordinal)
+            && library.Split("class=\"card library-card\"", StringSplitOptions.None).Length - 1 == 2,
+            "Library renders partial errors while keeping valid instance cards");
+        Check(library.Contains("1.21.1", StringComparison.Ordinal)
+            && library.Contains("Create new instance", StringComparison.Ordinal),
+            "Library renders optional versions and the create button");
+        Check(library.Contains("<dialog id=\"create-instance-dialog\" class=\"library-dialog\" aria-labelledby=\"create-instance-title\">")
+            && library.Contains("<h2 id=\"create-instance-title\">Create new instance</h2>")
+            && library.Contains("<button class=\"library-secondary library-dialog-close\" type=\"button\">Close</button>", StringComparison.Ordinal),
+            "Library renders an accessible create-instance dialog and close control");
+        Check(library.Contains("Instance name", StringComparison.Ordinal)
+            && library.Contains("Image URL (optional)", StringComparison.Ordinal)
+            && library.Contains("NeoForge", StringComparison.Ordinal)
+            && library.Contains("Fabric", StringComparison.Ordinal)
+            && library.Contains("Quilt", StringComparison.Ordinal)
+            && library.Contains("Vanilla", StringComparison.Ordinal)
+            && library.Contains("Minecraft version", StringComparison.Ordinal)
+            && library.Contains("Loader version", StringComparison.Ordinal),
+            "Create-instance dialog renders name, optional image, loader choices, and compatible version fields");
 
         foreach (var (json, description) in new (string, string)[]
         {
@@ -362,4 +592,13 @@ sealed class ModDexResponse(Func<HttpRequestMessage, CancellationToken, Task<Htt
         lock (_requests) _requests.Add(request.RequestUri!);
         return await respond(request, token);
     }
+}
+
+sealed class TestJSRuntime : IJSRuntime
+{
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        => ValueTask.FromResult(default(TValue)!);
+
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        => ValueTask.FromResult(default(TValue)!);
 }

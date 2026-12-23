@@ -1,0 +1,383 @@
+﻿@using McLauncher.Instances
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IInstanceRepository InstanceRepository
+@inject IForgeVersionCatalog ForgeVersionCatalog
+@inject ILoaderVersionCatalog LoaderVersionCatalog
+@inject IJSRuntime JS
+<div class="library-header">
+    <p>@T["LibraryInstances"]</p>
+    <button class="library-create" type="button" @onclick="OpenCreateDialogAsync">@T["CreateInstance"]</button>
+</div>
+<dialog id="create-instance-dialog" class="library-dialog" aria-labelledby="create-instance-title">
+    <h2 id="create-instance-title">@T["CreateInstance"]</h2>
+    <form class="library-form" @onsubmit="SaveInstanceAsync" @onsubmit:preventDefault="true">
+        <div class="library-field">
+            <label for="instance-name">@T["InstanceName"]</label>
+            <input id="instance-name" @bind="_instanceName" maxlength="100" required autocomplete="off" />
+        </div>
+        <div class="library-field">
+            <label for="instance-image-url">@T["InstanceImageUrlOptional"]</label>
+            <input id="instance-image-url" type="url" @bind="_imageUrl" autocomplete="url" />
+        </div>
+        <div class="library-field">
+            <label for="instance-loader">@T["Loader"]</label>
+            <select id="instance-loader" @bind="_selectedLoader" @bind:after="OnLoaderChangedAsync" disabled="@_saving">
+                @foreach (var loader in Enum.GetValues<InstanceLoader>())
+                {
+                    <option value="@loader.ToString()">@T[LoaderNameKey(loader)]</option>
+                }
+            </select>
+        </div>
+        @if (_catalogLoading)
+        {
+            <p class="library-dialog-status" role="status" aria-live="polite">@T["LoadingLoaderVersions"]</p>
+        }
+        @if (_catalogError)
+        {
+            <p class="library-dialog-error" role="alert">@T["LoaderVersionsLoadFailed"]</p>
+            <button type="button" class="library-secondary" @onclick="RetryLoaderVersionsAsync">@T["RetryLoaderVersions"]</button>
+        }
+        @if (_saveError)
+        {
+            <p class="library-dialog-error" role="alert">@T["InstanceSaveFailed"]</p>
+        }
+        <div class="library-field">
+            <label for="instance-minecraft-version">@T["MinecraftVersion"]</label>
+            <select id="instance-minecraft-version" @bind="_selectedMinecraftVersion"
+                    @bind:after="OnMinecraftVersionChangedAsync" disabled="@(_minecraftVersions.Count == 0 || _saving)">
+                <option value="">@T["SelectMinecraftVersion"]</option>
+                @foreach (var version in _minecraftVersions)
+                {
+                    <option value="@version.MinecraftVersion">@version.MinecraftVersion</option>
+                }
+            </select>
+        </div>
+        @if (SelectedLoader != InstanceLoader.Vanilla)
+        {
+            <div class="library-field">
+                <label for="instance-loader-version">@T["LoaderVersion"]</label>
+                <select id="instance-loader-version" @bind="_selectedLoaderVersion"
+                        disabled="@(_catalogLoading || _availableLoaderVersions.Count == 0 || _saving)">
+                    <option value="">@T["SelectLoaderVersion"]</option>
+                    @foreach (var version in _availableLoaderVersions)
+                    {
+                        <option value="@version">@version</option>
+                    }
+                </select>
+            </div>
+        }
+        @if (!_catalogLoading && !_catalogError && SelectedLoader != InstanceLoader.Vanilla
+            && !string.IsNullOrEmpty(_selectedMinecraftVersion) && _availableLoaderVersions.Count == 0)
+        {
+            <p class="library-dialog-status" role="status">@T["NoLoaderVersions"]</p>
+        }
+        <div class="library-dialog-actions">
+            <button class="library-secondary library-dialog-close" type="button" @onclick="CloseCreateDialogAsync">@T["Close"]</button>
+            <button class="library-primary" type="submit"
+                    disabled="@(!CanSaveInstance)">
+                @(_saving ? T["SavingInstance"] : T["SaveInstance"])
+            </button>
+        </div>
+    </form>
+</dialog>
+@if (!_loaded)
+{
+    <p class="library-status" role="status" aria-live="polite">@T["LoadingInstances"]</p>
+}
+else if (_result.HasErrors)
+{
+    <p class="library-status" role="status">@T["InstancesLoadIncomplete"]</p>
+}
+@if (_loaded && _result.Instances.Count == 0)
+{
+    <p class="library-empty" role="status">@T["NoInstances"]</p>
+}
+<div class="library-cards">
+    @foreach (var instance in _result.Instances)
+    {
+        <article class="card library-card" @key="instance">
+            <div class="art library-art">
+                @if (instance.Icon is not null)
+                {
+                    <img src="@instance.Icon" alt="" />
+                }
+            </div>
+            <strong title="@instance.Name">@instance.Name</strong>
+            @if (instance.Version is { Length: > 0 } version)
+            {
+                <span>@version</span>
+            }
+        </article>
+    }
+</div>
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private InstanceLoadResult _result = new([], false);
+    private IReadOnlyList<MinecraftLoaderVersion> _minecraftVersions = [];
+    private IReadOnlyList<string> _availableLoaderVersions = [];
+    private string _instanceName = string.Empty;
+    private string _imageUrl = string.Empty;
+    private string _selectedLoader = nameof(InstanceLoader.Forge);
+    private string _selectedMinecraftVersion = string.Empty;
+    private string _selectedLoaderVersion = string.Empty;
+    private CancellationTokenSource? _catalogRequest;
+    private InstanceLoader? _loadedLoader;
+    private int _catalogRequestId;
+    private bool _loaded;
+    private bool _catalogLoading;
+    private bool _catalogError;
+    private bool _saving;
+    private bool _saveError;
+
+    private InstanceLoader SelectedLoader => Enum.TryParse<InstanceLoader>(_selectedLoader, out var loader)
+        ? loader
+        : InstanceLoader.Forge;
+
+    private bool CanSaveInstance => !_saving
+        && !_catalogLoading
+        && !_catalogError
+        && !string.IsNullOrWhiteSpace(_instanceName)
+        && _minecraftVersions.Any(version => version.MinecraftVersion == _selectedMinecraftVersion)
+        && (SelectedLoader == InstanceLoader.Vanilla
+            || _availableLoaderVersions.Contains(_selectedLoaderVersion, StringComparer.Ordinal));
+
+    private static string LoaderNameKey(InstanceLoader loader) => loader switch
+    {
+        InstanceLoader.Forge => "LoaderForge",
+        InstanceLoader.NeoForge => "LoaderNeoForge",
+        InstanceLoader.Fabric => "LoaderFabric",
+        InstanceLoader.Quilt => "LoaderQuilt",
+        InstanceLoader.Vanilla => "LoaderVanilla",
+        _ => throw new ArgumentOutOfRangeException(nameof(loader), loader, null)
+    };
+
+    private async Task OpenCreateDialogAsync()
+    {
+        await JS.InvokeVoidAsync("libraryDialog.showCreateInstanceDialog", "create-instance-dialog");
+        await LoadSelectedLoaderAsync();
+    }
+
+    private Task OnLoaderChangedAsync()
+    {
+        _loadedLoader = null;
+        _minecraftVersions = [];
+        _availableLoaderVersions = [];
+        _selectedMinecraftVersion = string.Empty;
+        _selectedLoaderVersion = string.Empty;
+        _saveError = false;
+        return LoadSelectedLoaderAsync(force: true);
+    }
+
+    private Task RetryLoaderVersionsAsync() =>
+        _loadedLoader == SelectedLoader && _minecraftVersions.Count > 0
+            ? OnMinecraftVersionChangedAsync()
+            : LoadSelectedLoaderAsync(force: true);
+
+    private async Task LoadSelectedLoaderAsync(bool force = false)
+    {
+        var loader = SelectedLoader;
+        if (!force && _loadedLoader == loader) return;
+
+        var (requestId, cancellationToken) = StartCatalogRequest();
+        _catalogLoading = true;
+        _catalogError = false;
+        _minecraftVersions = [];
+        _availableLoaderVersions = [];
+        _selectedMinecraftVersion = string.Empty;
+        _selectedLoaderVersion = string.Empty;
+        try
+        {
+            var minecraftVersions = loader == InstanceLoader.Forge
+                ? (await ForgeVersionCatalog.GetVersionsAsync(cancellationToken))
+                    .Select(version => new MinecraftLoaderVersion(version.MinecraftVersion, version.ForgeVersions))
+                    .ToArray()
+                : await LoaderVersionCatalog.GetMinecraftVersionsAsync(loader, cancellationToken);
+            if (!IsCurrentCatalogRequest(requestId)) return;
+            if (minecraftVersions.Count == 0) throw new InvalidDataException("No Minecraft versions were found.");
+
+            _minecraftVersions = minecraftVersions;
+            _loadedLoader = loader;
+            _selectedMinecraftVersion = _minecraftVersions[0].MinecraftVersion;
+            await InvokeAsync(StateHasChanged);
+            await LoadSelectedGameLoaderVersionsAsync(loader, requestId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (!IsCurrentCatalogRequest(requestId))
+        {
+        }
+        catch (Exception)
+        {
+            if (IsCurrentCatalogRequest(requestId)) _catalogError = true;
+        }
+        finally
+        {
+            if (IsCurrentCatalogRequest(requestId)) _catalogLoading = false;
+        }
+    }
+
+    private async Task OnMinecraftVersionChangedAsync()
+    {
+        _saveError = false;
+        _availableLoaderVersions = [];
+        _selectedLoaderVersion = string.Empty;
+        _catalogError = false;
+        var (requestId, cancellationToken) = StartCatalogRequest();
+        var loader = SelectedLoader;
+        _catalogLoading = loader is InstanceLoader.Fabric or InstanceLoader.Quilt;
+        try
+        {
+            await LoadSelectedGameLoaderVersionsAsync(loader, requestId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (!IsCurrentCatalogRequest(requestId))
+        {
+        }
+        catch (Exception)
+        {
+            if (IsCurrentCatalogRequest(requestId)) _catalogError = true;
+        }
+        finally
+        {
+            if (IsCurrentCatalogRequest(requestId)) _catalogLoading = false;
+        }
+    }
+
+    private async Task LoadSelectedGameLoaderVersionsAsync(
+        InstanceLoader loader,
+        int requestId,
+        CancellationToken cancellationToken)
+    {
+        if (!IsCurrentCatalogRequest(requestId)) return;
+        var selectedGameVersion = _minecraftVersions.FirstOrDefault(version =>
+            version.MinecraftVersion == _selectedMinecraftVersion);
+        if (selectedGameVersion is null) return;
+
+        if (loader == InstanceLoader.Vanilla)
+        {
+            _availableLoaderVersions = [];
+            return;
+        }
+
+        if (selectedGameVersion.LoaderVersions.Count > 0)
+        {
+            _availableLoaderVersions = selectedGameVersion.LoaderVersions;
+        }
+        else if (loader is InstanceLoader.Fabric or InstanceLoader.Quilt)
+        {
+            var loaderVersions = await LoaderVersionCatalog.GetLoaderVersionsAsync(
+                loader, selectedGameVersion.MinecraftVersion, cancellationToken);
+            if (!IsCurrentCatalogRequest(requestId)) return;
+            _availableLoaderVersions = loaderVersions;
+        }
+
+        if (!IsCurrentCatalogRequest(requestId)) return;
+        _selectedLoaderVersion = _availableLoaderVersions.FirstOrDefault() ?? string.Empty;
+    }
+
+    private (int RequestId, CancellationToken Token) StartCatalogRequest()
+    {
+        _catalogRequest?.Cancel();
+        _catalogRequest?.Dispose();
+        _catalogRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _catalogRequestId++;
+        return (_catalogRequestId, _catalogRequest.Token);
+    }
+
+    private bool IsCurrentCatalogRequest(int requestId) =>
+        requestId == _catalogRequestId && !_lifetime.IsCancellationRequested;
+
+    private Task CloseCreateDialogAsync() =>
+        JS.InvokeVoidAsync("libraryDialog.closeCreateInstanceDialog", "create-instance-dialog").AsTask();
+
+    private async Task SaveInstanceAsync()
+    {
+        if (_saving) return;
+        _saveError = false;
+
+        var name = _instanceName.Trim();
+        var imageUrl = _imageUrl.Trim();
+        var selectedVersion = _minecraftVersions.FirstOrDefault(version =>
+            version.MinecraftVersion == _selectedMinecraftVersion);
+        if (string.IsNullOrWhiteSpace(name)
+            || selectedVersion is null
+            || (SelectedLoader != InstanceLoader.Vanilla
+                && !_availableLoaderVersions.Contains(_selectedLoaderVersion, StringComparer.Ordinal)))
+        {
+            _saveError = true;
+            return;
+        }
+
+        Uri? icon = null;
+        if (imageUrl.Length > 0)
+        {
+            if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out var imageUri)
+                || imageUri.Scheme != Uri.UriSchemeHttp && imageUri.Scheme != Uri.UriSchemeHttps)
+            {
+                _saveError = true;
+                return;
+            }
+
+            icon = imageUri;
+        }
+
+        _saving = true;
+        try
+        {
+            var instance = new InstanceData
+            {
+                Name = name,
+                Icon = icon,
+                Version = _selectedMinecraftVersion,
+                loader = InstanceLoaderIdentifier.Create(SelectedLoader, _selectedLoaderVersion),
+                Mods = []
+            };
+            await InstanceRepository.SaveInstanceAsync(instance, _lifetime.Token);
+            try
+            {
+                _result = await InstanceRepository.GetInstancesAsync(_lifetime.Token);
+            }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _loaded = true;
+            await CloseCreateDialogAsync();
+            _instanceName = string.Empty;
+            _imageUrl = string.Empty;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception)
+        {
+            _saveError = true;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _result = await InstanceRepository.GetInstancesAsync(_lifetime.Token);
+            _loaded = true;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _catalogRequestId++;
+        _catalogRequest?.Cancel();
+        _catalogRequest?.Dispose();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}
