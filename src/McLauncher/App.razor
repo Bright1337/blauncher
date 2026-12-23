@@ -1,3 +1,5 @@
+@using McLauncher.Pages
+@using McLauncher.ModDex
 @inject StartupMode Startup
 @if (Startup.Setup && !installed)
 {
@@ -21,9 +23,17 @@
                     </select>
                 </label>
             }
-            else if (page is "Profile" or "Discover")
+            else if (page is "Profile")
             {
                 <p>@T["Empty"]</p>
+            }
+            else if (page is "Discover")
+            {
+                <Discovery OpenModPack="OpenModPack" />
+            }
+            else if (page is "ModPack")
+            {
+                <ModPackView ModPack="selectedModPack" />
             }
             else
             {
@@ -57,4 +67,11 @@
     bool installed;
     bool collapsed = true;
     string page = "Home";
+    ModPack? selectedModPack;
+
+    void OpenModPack(ModPack modPack)
+    {
+        selectedModPack = modPack;
+        page = "ModPack";
+    }
 }

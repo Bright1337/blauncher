@@ -2,6 +2,7 @@ using System.Globalization;
 using McLauncher;
 using McLauncher.Installation;
 using McLauncher.Localization;
+using McLauncher.ModDex;
 using McLauncher.Platform;
 using McLauncher.Updates;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,7 @@ internal static class Program
         builder.Services.AddSingleton<IInstallation>(installation);
         builder.Services.AddSingleton<IJavaDiscovery, JavaDiscovery>();
         builder.Services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromSeconds(8) });
+        builder.Services.AddSingleton(services => new ConnectorMd(services.GetRequiredService<HttpClient>()));
         builder.Services.AddSingleton<IReleaseCheck>(services => new GitHubUpdates(
             services.GetRequiredService<HttpClient>(), typeof(Program).Assembly.GetName().Version!,
             Environment.GetEnvironmentVariable("BLAUNCHER_GITHUB_TOKEN")));

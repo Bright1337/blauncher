@@ -50,11 +50,26 @@ h1 { margin: 0 0 26px; font-size: clamp(24px,3vw,34px); letter-spacing: -.03em }
 h2 { font-size: 18px; margin: 0 }
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 14px }
 .row button { color: var(--green); font-size: 14px }
+.discovery-header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid #30333b; background: #22252c }
+.discovery-header p { margin: 0 }
+.discovery-controls, .discovery-search, .discovery-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.discovery-controls { justify-content: flex-end; gap: 12px; min-width: 0 }
+.discovery-search input { width: clamp(150px,24vw,280px); min-width: 0; padding: 10px 12px; color: #eef1f6; background: #17191e; border: 1px solid #404650; border-radius: 10px; font: inherit; user-select: text }
+.discovery-search input:focus-visible { outline: 2px solid var(--green); outline-offset: 2px }
+.discovery-header select { margin: 0 }
+.discovery-search-status { margin: 0 0 16px; text-align: center }
+.discovery-load { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 20px }
+.discovery-load p { margin: 0; text-align: center }
+.discovery-load-button { justify-content: center; background: #343942; color: white }
+.discovery-sentinel { width: 100%; height: 1px }
 .cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,224px),1fr)); gap: 20px }
+.discovery-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,max(224px,calc((100% - 60px) / 4))),1fr)); gap: 20px }
 .card { display: block; padding: 0 0 18px; text-align: left; overflow: hidden; background: #2d313a; border-radius: 15px; max-width: 480px }
+.discovery-cards .card { display: flex; flex-direction: column; align-items: stretch; gap: 0; max-width: 280px; max-height: 400px; margin-inline: auto }
 .card:disabled { cursor: default }
 .card strong, .card span { display: block; margin: 0 18px }
 .card strong { font-size: 18px; color: white; margin-bottom: 3px }
+.discovery-cards .card strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
 .card span, p { color: var(--muted); font-weight: 400 }
 .back, select { margin: 24px 8px 0 0 }
 select { display: block; max-width: 100% }
@@ -70,6 +85,11 @@ select { display: block; max-width: 100% }
         linear-gradient(var(--sky),var(--light) 80%);
 }
 .card .art { aspect-ratio: 2; margin-bottom: 16px }
+.discovery-cards .card .art { flex: none; width: 100%; aspect-ratio: 1; margin-inline: 0; background: #22252c }
+.discovery-cards .card .art::before, .discovery-cards .card .art::after { display: none }
+.discovery-cards .card .art img { display: block; width: 100%; height: 100%; object-fit: fill }
+.discovery-cards .card strong, .discovery-cards .card span { flex: none }
+.art img { border-radius: 25px; }
 i.art { width: 24px; height: 24px; border-radius: 6px; overflow: hidden; margin: 0 -2px }
 .art::before, .art::after { content: ""; position: absolute; inset: 0 }
 .art::before {

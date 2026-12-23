@@ -1,0 +1,12 @@
+﻿@using McLauncher.ModDex
+@if (ModPack is not null)
+{
+    <h3>@ModPack.Name</h3>
+    <img src="@ModPack.LogoUrl" style="border-radius: 25px;" alt=""/>
+    <button>Download</button>
+}
+
+@code {
+    [Parameter]
+    public ModPack? ModPack { get; set; }
+}
