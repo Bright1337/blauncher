@@ -1,5 +1,5 @@
-@using McLauncher.ModDex
 @using McLauncher.Pages
+@using McLauncher.ModDex
 @inject StartupMode Startup
 @if (Startup.Setup && !installed)
 {
@@ -29,7 +29,11 @@
             }
             else if (page is "Discover")
             {
-                <Discovery/>
+                <Discovery OpenModPack="OpenModPack" />
+            }
+            else if (page is "ModPack")
+            {
+                <ModPackView ModPack="selectedModPack" />
             }
             else
             {
@@ -63,9 +67,11 @@
     bool installed;
     bool collapsed = true;
     string page = "Home";
+    ModPack? selectedModPack;
 
-    protected override async Task OnInitializedAsync()
+    void OpenModPack(ModPack modPack)
     {
-        ConnectorMd.Connector();
+        selectedModPack = modPack;
+        page = "ModPack";
     }
 }

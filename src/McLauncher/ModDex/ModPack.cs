@@ -27,4 +27,15 @@ public class ApiResponse<T>
 {
     [JsonPropertyName("data")]
     public List<T> Data { get; set; } = new();
+
+    [JsonPropertyName("links")]
+    public ApiLinks? Links { get; set; }
 }
+
+public class ApiLinks
+{
+    [JsonPropertyName("next")]
+    public string? Next { get; set; }
+}
+
+public record ModPackPage(List<ModPack> ModPacks, bool HasNext);
