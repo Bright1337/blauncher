@@ -15,6 +15,14 @@ public enum InstanceLoader
 
 public static class InstanceLoaderIdentifier
 {
+    private static readonly (string Prefix, InstanceLoader Loader)[] LoaderPrefixes =
+    [
+        ("forge-", InstanceLoader.Forge),
+        ("neoforge-", InstanceLoader.NeoForge),
+        ("fabric-", InstanceLoader.Fabric),
+        ("quilt-", InstanceLoader.Quilt)
+    ];
+
     public static string Create(InstanceLoader loader, string version) => loader switch
     {
         InstanceLoader.Forge => $"forge-{RequireVersion(version)}",
@@ -25,10 +33,70 @@ public static class InstanceLoaderIdentifier
         _ => throw new ArgumentOutOfRangeException(nameof(loader), loader, null)
     };
 
+    public static bool TryParse(string? identifier, out InstanceLoader loader, out string version)
+    {
+        loader = default;
+        version = string.Empty;
+        if (string.Equals(identifier, "vanilla", StringComparison.OrdinalIgnoreCase))
+        {
+            loader = InstanceLoader.Vanilla;
+            return true;
+        }
+
+        foreach (var (prefix, parsedLoader) in LoaderPrefixes)
+        {
+            if (identifier?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) != true) continue;
+            var parsedVersion = identifier[prefix.Length..];
+            if (string.IsNullOrWhiteSpace(parsedVersion)) return false;
+
+            loader = parsedLoader;
+            version = parsedVersion;
+            return true;
+        }
+
+        return false;
+    }
+
     private static string RequireVersion(string version) =>
         !string.IsNullOrWhiteSpace(version)
             ? version
             : throw new ArgumentException("A loader version is required.", nameof(version));
+}
+
+public static class OfflinePlayerName
+{
+    public static bool IsValid(string? playerName) => playerName is { Length: >= 3 and <= 16 }
+        && playerName.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
+}
+
+public static class MinecraftJavaVersion
+{
+    public static int RequiredMajor(string gameVersion)
+    {
+        var match = Regex.Match(gameVersion, @"^(?:1\.)?(?<major>\d+)(?:\.(?<minor>\d+))?");
+        if (!match.Success || !int.TryParse(match.Groups["major"].Value, out var major))
+        {
+            throw new InvalidDataException($"Minecraft version '{gameVersion}' is not recognized.");
+        }
+
+        if (gameVersion.StartsWith("1.", StringComparison.Ordinal))
+        {
+            var minorVersion = int.TryParse(match.Groups["minor"].Value, out var parsedMinor)
+                ? parsedMinor
+                : 0;
+            return major switch
+            {
+                < 17 => 8,
+                17 => 16,
+                18 or 19 => 17,
+                20 when minorVersion < 5 => 17,
+                20 => 21,
+                _ => 21
+            };
+        }
+
+        return major >= 26 ? 25 : 21;
+    }
 }
 
 public sealed record MinecraftLoaderVersion(string MinecraftVersion, IReadOnlyList<string> LoaderVersions);

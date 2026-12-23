@@ -31,6 +31,22 @@ internal static class Program
         builder.Services.AddSingleton<IInstanceRepository>(_ =>
             new InstanceRepository(IoManager.InstancesPath, installation.Read));
         builder.Services.AddSingleton<IJavaDiscovery, JavaDiscovery>();
+        builder.Services.AddSingleton<MinecraftHttpClient>();
+        builder.Services.AddSingleton<IManagedJavaInstaller>(services => new CmlLibManagedJavaInstaller(
+            services.GetRequiredService<MinecraftHttpClient>(),
+            services.GetRequiredService<IJavaDiscovery>(),
+            IoManager.JavaPath));
+        builder.Services.AddSingleton<IJavaRuntimeManager>(services => new JavaRuntimeManager(
+            services.GetRequiredService<IJavaDiscovery>(),
+            services.GetRequiredService<IManagedJavaInstaller>(),
+            IoManager.JavaPath));
+        builder.Services.AddSingleton<DownloadProgressService>();
+        builder.Services.AddSingleton<IInstanceGameRunner>(services => new CmlLibGameRunner(
+            services.GetRequiredService<MinecraftHttpClient>(),
+            services.GetRequiredService<IJavaRuntimeManager>(),
+            installation.Read,
+            IoManager.JavaPath));
+        builder.Services.AddSingleton<InstanceLaunchCoordinator>();
         builder.Services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromSeconds(8) });
         builder.Services.AddSingleton<IForgeVersionCatalog>(services =>
             new ForgeVersionCatalog(services.GetRequiredService<HttpClient>()));

@@ -33,4 +33,5 @@ public interface IInstallation
 public interface IJavaDiscovery
 {
     Task<List<JavaRuntime>> FindAsync();
+    Task<List<JavaRuntime>> FindManagedAsync(string directory);
 }

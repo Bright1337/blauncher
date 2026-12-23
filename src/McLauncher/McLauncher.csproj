@@ -13,6 +13,11 @@
     <Content Include="wwwroot/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Localization/*.json" ExcludeFromSingleFile="false" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Photino.Blazor" Version="4.0.13" />
+    <PackageReference Include="CmlLib.Core" Version="4.1.0" />
+    <PackageReference Include="CmlLib.Core.Installer.Forge" Version="2.0.0" />
+    <PackageReference Include="CmlLib.Core.Installer.NeoForge" Version="4.0.1">
+      <Aliases>NeoForgeLib</Aliases>
+    </PackageReference>
   </ItemGroup>
 
 </Project>

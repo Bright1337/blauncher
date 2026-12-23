@@ -35,16 +35,41 @@ public sealed class JavaDiscovery : IJavaDiscovery
         {
             try
             {
-                var file = new FileInfo(Path.Combine(bin, executable));
-                if (!file.Exists) continue;
-                var exe = file.ResolveLinkTarget(true)?.FullName ?? file.FullName;
-                var release = Path.Combine(Path.GetDirectoryName(exe)!, "..", "release");
-                var version = File.ReadLines(release).FirstOrDefault(s => s.StartsWith("JAVA_VERSION="))
-                    ?.Split('=', 2)[1].Trim('"');
-                if (!string.IsNullOrEmpty(version)) found[exe] = new(version, exe);
+                AddRuntime(found, Path.Combine(bin, executable));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
         }
         return found.Values.OrderByDescending(j => j.Major).ToList();
     });
+
+    public Task<List<JavaRuntime>> FindManagedAsync(string directory) => Task.Run(() =>
+    {
+        var found = new Dictionary<string, JavaRuntime>(OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        if (!Directory.Exists(directory)) return new List<JavaRuntime>();
+
+        var executable = OperatingSystem.IsWindows() ? "java.exe" : "java";
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(directory, executable, SearchOption.AllDirectories))
+            {
+                try { AddRuntime(found, file); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+
+        return found.Values.OrderByDescending(j => j.Major).ToList();
+    });
+
+    private static void AddRuntime(IDictionary<string, JavaRuntime> found, string executablePath)
+    {
+        var file = new FileInfo(executablePath);
+        if (!file.Exists) return;
+        var executable = file.ResolveLinkTarget(true)?.FullName ?? file.FullName;
+        var release = Path.Combine(Path.GetDirectoryName(executable)!, "..", "release");
+        var version = File.ReadLines(release).FirstOrDefault(line => line.StartsWith("JAVA_VERSION="))
+            ?.Split('=', 2)[1].Trim('"');
+        if (!string.IsNullOrEmpty(version)) found[executable] = new(version, executable);
+    }
 }

@@ -7,7 +7,9 @@ public static class IoManager
 {
     private static readonly string basePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BLauncher");
     private static readonly string instancesPath = Path.Combine(basePath, "Instances");
+    private static readonly string javaPath = Path.Combine(basePath, "Java");
     public static string InstancesPath => instancesPath;
+    public static string JavaPath => javaPath;
 
     public static void Init()
     {
@@ -16,7 +18,7 @@ public static class IoManager
 
     private static void CreateFolders()
     {
-        foreach (string folder in new string[] { basePath, instancesPath })
+        foreach (string folder in new string[] { basePath, instancesPath, javaPath })
         {
             if (!Directory.Exists(folder))
             {

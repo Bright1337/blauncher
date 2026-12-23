@@ -1,0 +1,42 @@
+@implements IDisposable
+@inject DownloadProgressService ProgressService
+@if (State.IsVisible)
+{
+    <div class="download-progress @(State.Error is null ? string.Empty : "download-progress-error")"
+         role="status" aria-live="polite">
+        <div class="download-progress-main">
+            <div class="download-progress-label">
+                <strong>@T[State.StatusKey]</strong>
+                @if (State.Percent is { } percentage)
+                {
+                    <span>@($"{percentage:F0}%")</span>
+                }
+            </div>
+            @if (State.Percent is { } progress)
+            {
+                <progress max="100" value="@progress" aria-label="@T["DownloadProgress"]"></progress>
+            }
+            else
+            {
+                <progress max="100" aria-label="@T["DownloadProgress"]"></progress>
+            }
+        </div>
+        @if (!State.IsRunning)
+        {
+            <button type="button" class="download-progress-dismiss" aria-label="@T["DismissDownloadStatus"]"
+                    @onclick="ProgressService.Dismiss">
+                @T["Close"]
+            </button>
+        }
+    </div>
+}
+
+@code {
+    private DownloadProgressState State => ProgressService.State;
+
+    protected override void OnInitialized() => ProgressService.Changed += OnProgressChanged;
+
+    private void OnProgressChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => ProgressService.Changed -= OnProgressChanged;
+}

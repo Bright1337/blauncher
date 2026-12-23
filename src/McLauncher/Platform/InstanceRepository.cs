@@ -38,6 +38,8 @@ public sealed class InstanceRepository(string defaultInstancesPath, Func<Launche
                             continue;
                         }
 
+                        instance.GameDirectory = Path.Combine(
+                            Path.GetDirectoryName(file)!, Path.GetFileNameWithoutExtension(file));
                         instances.Add(instance);
                     }
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)

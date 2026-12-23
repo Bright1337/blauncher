@@ -19,6 +19,19 @@ static void Check(bool success, string message)
     if (!success) throw new Exception(message);
 }
 
+static async Task<bool> ThrowsAsync<TException>(Func<Task> action) where TException : Exception
+{
+    try
+    {
+        await action();
+        return false;
+    }
+    catch (TException)
+    {
+        return true;
+    }
+}
+
 static HttpResponseMessage PackPageResponse(int firstId, int count, string? next)
 {
     var body = JsonSerializer.Serialize(new
@@ -100,6 +113,11 @@ try
     Check(instanceResult.Instances.Select(instance => instance.Name).ToHashSet().SetEquals(
         ["Default instance", "Custom instance"]), "Instances load from default and configured folders");
     Check(instanceResult.HasErrors, "Malformed instance files are reported without hiding valid instances");
+    Check(instanceResult.Instances.Single(instance => instance.Name == "Default instance").GameDirectory
+            == Path.Combine(defaultInstances, "default")
+        && instanceResult.Instances.Single(instance => instance.Name == "Custom instance").GameDirectory
+            == Path.Combine(customInstances, "custom"),
+        "Each loaded instance gets a stable game directory alongside its own metadata file");
 
     var duplicatePathRepository = new InstanceRepository(defaultInstances,
         () => new LauncherConfig(folder, defaultInstances, JavaPolicy.PreferSystem));
@@ -280,15 +298,194 @@ try
             && instance.Icon?.AbsoluteUri == "https://example.test/forge.png"
             && instance.Mods.Length == 0),
         "Instance repository saves optional icons, selected Forge metadata, and empty mods without overwriting");
+    Check(savedInstances.All(instance => instance.GameDirectory is not null)
+        && !File.ReadAllText(Directory.EnumerateFiles(saveInstancesPath, "*.json").First())
+            .Contains("GameDirectory", StringComparison.Ordinal),
+        "Game directories are derived at load time and are not serialized into instance metadata");
+    Check(InstanceLoaderIdentifier.TryParse("forge-52.1.0", out var parsedLoader, out var parsedLoaderVersion)
+        && parsedLoader == InstanceLoader.Forge && parsedLoaderVersion == "52.1.0"
+        && InstanceLoaderIdentifier.TryParse("neoforge-26.1.0.5", out parsedLoader, out parsedLoaderVersion)
+        && parsedLoader == InstanceLoader.NeoForge && parsedLoaderVersion == "26.1.0.5"
+        && InstanceLoaderIdentifier.TryParse("fabric-0.20.1", out parsedLoader, out parsedLoaderVersion)
+        && parsedLoader == InstanceLoader.Fabric && parsedLoaderVersion == "0.20.1"
+        && InstanceLoaderIdentifier.TryParse("quilt-0.30.0", out parsedLoader, out parsedLoaderVersion)
+        && parsedLoader == InstanceLoader.Quilt && parsedLoaderVersion == "0.30.0"
+        && InstanceLoaderIdentifier.TryParse("vanilla", out parsedLoader, out parsedLoaderVersion)
+        && parsedLoader == InstanceLoader.Vanilla && parsedLoaderVersion.Length == 0
+        && !InstanceLoaderIdentifier.TryParse("forge-", out _, out _)
+        && !InstanceLoaderIdentifier.TryParse("unknown", out _, out _),
+        "Stored loader identifiers select the correct installer and reject incomplete values");
+    Check(OfflinePlayerName.IsValid("Player_123")
+        && !OfflinePlayerName.IsValid("ab")
+        && !OfflinePlayerName.IsValid("Player Name")
+        && !OfflinePlayerName.IsValid("Name-1")
+        && !OfflinePlayerName.IsValid("ThisNameIsFarTooLong"),
+        "Offline player names follow the 3–16 character Minecraft rules");
+    Check(MinecraftJavaVersion.RequiredMajor("1.16.5") == 8
+        && MinecraftJavaVersion.RequiredMajor("1.17.1") == 16
+        && MinecraftJavaVersion.RequiredMajor("1.20.4") == 17
+        && MinecraftJavaVersion.RequiredMajor("1.20.5") == 21
+        && MinecraftJavaVersion.RequiredMajor("1.21.1") == 21
+        && MinecraftJavaVersion.RequiredMajor("26.1") == 25
+        && MinecraftJavaVersion.RequiredMajor("26.4.1") == 25,
+        "Minecraft versions map to their required Java major versions");
+
+    var javaDirectory = Path.Combine(root.FullName, "managed-java");
+    var systemJavaPath = Path.Combine(root.FullName, "system-java", "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
+    Directory.CreateDirectory(Path.GetDirectoryName(systemJavaPath)!);
+    File.WriteAllText(systemJavaPath, "test executable");
+    var preferredJavaDiscovery = new TestJavaDiscovery([new JavaRuntime("25.0.1", systemJavaPath)]);
+    var unexpectedInstaller = new TestManagedJavaInstaller((_, _, _, _) =>
+        throw new Exception("A compatible installed Java should be reused."));
+    var javaProgressUpdates = new RecordingProgress<LaunchProgressUpdate>();
+    var preferredJavaManager = new JavaRuntimeManager(preferredJavaDiscovery, unexpectedInstaller, javaDirectory);
+    Check(await preferredJavaManager.ResolveAsync("26.4.1", root.FullName,
+            new LauncherConfig(folder, instances, JavaPolicy.PreferSystem), javaProgressUpdates, default)
+        == systemJavaPath && unexpectedInstaller.Calls == 0,
+        "PreferSystem selects compatible system Java without downloading a managed runtime");
+
+    var managedJavaPath = Path.Combine(root.FullName, "managed-java-test", "runtime", "bin",
+        OperatingSystem.IsWindows() ? "java.exe" : "java");
+    Directory.CreateDirectory(Path.GetDirectoryName(managedJavaPath)!);
+    File.WriteAllText(managedJavaPath, "test executable");
+    var managedOnlyDiscovery = new TestJavaDiscovery([new JavaRuntime("25.0.1", systemJavaPath)])
+    {
+        Managed = [new JavaRuntime("25.0.1", managedJavaPath)]
+    };
+    var managedOnlyInstaller = new TestManagedJavaInstaller((_, _, _, _) =>
+        throw new Exception("An installed managed runtime should be reused."));
+    var managedOnlyManager = new JavaRuntimeManager(managedOnlyDiscovery, managedOnlyInstaller, javaDirectory);
+    Check(await managedOnlyManager.ResolveAsync("26.4.1", root.FullName,
+            new LauncherConfig(folder, instances, JavaPolicy.ManagedOnly), javaProgressUpdates, default)
+        == managedJavaPath && managedOnlyInstaller.Calls == 0,
+        "ManagedOnly ignores system Java and reuses an installed managed runtime");
+
+    var systemOnlyDiscovery = new TestJavaDiscovery();
+    var systemOnlyInstaller = new TestManagedJavaInstaller((_, _, _, _) =>
+        throw new Exception("SystemOnly must not download Java."));
+    var systemOnlyManager = new JavaRuntimeManager(systemOnlyDiscovery, systemOnlyInstaller, javaDirectory);
+    Check(await ThrowsAsync<FileNotFoundException>(() => systemOnlyManager.ResolveAsync("26.4.1", root.FullName,
+            new LauncherConfig(folder, instances, JavaPolicy.SystemOnly), javaProgressUpdates, default))
+        && systemOnlyInstaller.Calls == 0,
+        "SystemOnly reports missing Java without installing a managed runtime");
+
+    var legacyManagedPath = Path.Combine(folder, "java", "25", "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
+    Directory.CreateDirectory(Path.GetDirectoryName(legacyManagedPath)!);
+    File.WriteAllText(legacyManagedPath, "legacy managed executable");
+    var legacyManagedInstaller = new TestManagedJavaInstaller((_, _, _, _) =>
+        throw new Exception("A configured managed runtime should be reused."));
+    var legacyManagedManager = new JavaRuntimeManager(new TestJavaDiscovery(), legacyManagedInstaller, javaDirectory);
+    Check(await legacyManagedManager.ResolveAsync("26.4.1", root.FullName,
+            new LauncherConfig(folder, instances, JavaPolicy.ManagedOnly), javaProgressUpdates, default)
+        == legacyManagedPath && legacyManagedInstaller.Calls == 0,
+        "ManagedOnly retains previously configured managed runtimes");
+
+    var installDiscovery = new TestJavaDiscovery();
+    var installedJavaPath = Path.Combine(javaDirectory, "runtime", "java-runtime-gamma", "bin",
+        OperatingSystem.IsWindows() ? "java.exe" : "java");
+    Directory.CreateDirectory(Path.GetDirectoryName(installedJavaPath)!);
+    var installCalls = 0;
+    var managedInstaller = new TestManagedJavaInstaller((_, _, _, _) =>
+    {
+        installCalls++;
+        File.WriteAllText(installedJavaPath, "installed executable");
+        var runtime = new JavaRuntime("25.0.1", installedJavaPath);
+        installDiscovery.Managed = [runtime];
+        return Task.FromResult(runtime);
+    });
+    var installManager = new JavaRuntimeManager(installDiscovery, managedInstaller, javaDirectory);
+    var freshManagedConfig = new LauncherConfig(Path.Combine(root.FullName, "fresh-install-config"), instances,
+        JavaPolicy.ManagedOnly);
+    Check(await installManager.ResolveAsync("26.4.1", root.FullName,
+            freshManagedConfig, javaProgressUpdates, default)
+        == installedJavaPath && installCalls == 1
+        && javaProgressUpdates.Updates.Any(update => update.StatusKey == "DownloadingJava"),
+        "Missing managed Java is installed into the shared Java folder with progress");
+    Check(await installManager.ResolveAsync("26.4.1", root.FullName,
+            freshManagedConfig, javaProgressUpdates, default)
+        == installedJavaPath && installCalls == 1,
+        "A downloaded managed Java runtime is reused on subsequent launches");
+
+    var invalidRuntimePath = Path.Combine(root.FullName, "invalid-java.exe");
+    File.WriteAllText(invalidRuntimePath, "wrong version");
+    var invalidInstaller = new TestManagedJavaInstaller((_, _, _, _) =>
+        Task.FromResult(new JavaRuntime("21.0.2", invalidRuntimePath)));
+    var invalidManager = new JavaRuntimeManager(new TestJavaDiscovery(), invalidInstaller, javaDirectory);
+    Check(await ThrowsAsync<InvalidDataException>(() => invalidManager.ResolveAsync("26.4.1", root.FullName,
+            freshManagedConfig, javaProgressUpdates, default)),
+        "A downloaded runtime with the wrong Java major is rejected");
+
+    var failingInstaller = new TestManagedJavaInstaller((_, _, _, _) =>
+        throw new IOException("Expected Java download failure"));
+    var failingManager = new JavaRuntimeManager(new TestJavaDiscovery(), failingInstaller, javaDirectory);
+    Check(await ThrowsAsync<IOException>(() => failingManager.ResolveAsync("26.4.1", root.FullName,
+            freshManagedConfig, javaProgressUpdates, default)),
+        "Managed Java download failures are propagated for retry");
+
+    using (var cancellation = new CancellationTokenSource())
+    {
+        var installStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockingInstaller = new TestManagedJavaInstaller(async (_, _, _, token) =>
+        {
+            installStarted.SetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return new JavaRuntime("25.0.1", installedJavaPath);
+        });
+        var cancellationManager = new JavaRuntimeManager(new TestJavaDiscovery(), blockingInstaller, javaDirectory);
+        var resolveTask = cancellationManager.ResolveAsync("26.4.1", root.FullName,
+            freshManagedConfig, javaProgressUpdates, cancellation.Token);
+        await installStarted.Task;
+        cancellation.Cancel();
+        Check(await ThrowsAsync<OperationCanceledException>(() => resolveTask),
+            "Cancellation interrupts a pending managed Java install");
+    }
+
+    var discoveredJavaRoot = Path.Combine(root.FullName, "discovered-java");
+    var discoveredJavaHome = Path.Combine(discoveredJavaRoot, "runtime", "java-runtime-gamma", "windows-x64", "java-runtime-gamma");
+    Directory.CreateDirectory(Path.Combine(discoveredJavaHome, "bin"));
+    File.WriteAllText(Path.Combine(discoveredJavaHome, "release"), "JAVA_VERSION=\"25.0.1\"");
+    File.WriteAllText(Path.Combine(discoveredJavaHome, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java"), "runtime");
+    Check((await new JavaDiscovery().FindManagedAsync(discoveredJavaRoot)).Any(runtime => runtime.Major == 25),
+        "Managed Java discovery recognizes CmlLib runtime folders recursively");
+
+    var launchProgress = new DownloadProgressService();
+    var controlledRunner = new ControlledGameRunner(blockUntilReleased: true);
+    var launchCoordinator = new InstanceLaunchCoordinator(controlledRunner, launchProgress);
+    var launchTask = launchCoordinator.LaunchAsync(createdInstance, "Player_123");
+    await controlledRunner.Started.Task;
+    Check(launchCoordinator.IsBusy && launchProgress.State.IsRunning
+        && launchProgress.State.StatusKey == "DownloadingGame" && launchProgress.State.Percent == 35,
+        "An active game launch publishes download progress");
+    Check(!await launchCoordinator.LaunchAsync(createdInstance, "SecondPlayer"),
+        "A second launch is rejected while another install or launch is active");
+    controlledRunner.Release.TrySetResult();
+    Check(await launchTask && !launchCoordinator.IsBusy
+        && !launchProgress.State.IsRunning && launchProgress.State.StatusKey == "GameStarted"
+        && launchProgress.State.Percent == 100,
+        "A completed launch reports success and releases the launch guard");
+    launchProgress.Dismiss();
+    Check(!launchProgress.State.IsVisible, "Completed progress can be dismissed");
+
+    var failedProgress = new DownloadProgressService();
+    var failedCoordinator = new InstanceLaunchCoordinator(new ControlledGameRunner(fail: true), failedProgress);
+    Check(!await failedCoordinator.LaunchAsync(createdInstance, "Player_123")
+        && failedProgress.State.StatusKey == "GameLaunchFailed"
+        && failedProgress.State.Error == "Expected test failure",
+        "Launch errors are surfaced in the progress state");
     Console.WriteLine("Instance repository checks passed.");
 
     var localizationFolder = Path.Combine(Directory.GetCurrentDirectory(), "src", "McLauncher", "Localization");
+    var rendererProgress = new DownloadProgressService();
+    var rendererRunner = new TestGameRunner();
     using var componentServices = new ServiceCollection()
         .AddLogging()
         .AddSingleton(new Translations(localizationFolder, "en-US", localizationFolder))
         .AddSingleton<IInstanceRepository>(instanceRepository)
         .AddSingleton<IForgeVersionCatalog>(forgeCatalog)
         .AddSingleton<ILoaderVersionCatalog>(loaderCatalog)
+        .AddSingleton(rendererProgress)
+        .AddSingleton<IInstanceGameRunner>(rendererRunner)
+        .AddSingleton<InstanceLaunchCoordinator>()
         .AddSingleton<IJSRuntime, TestJSRuntime>()
         .BuildServiceProvider();
     await using (var renderer = new HtmlRenderer(componentServices, componentServices.GetRequiredService<ILoggerFactory>()))
@@ -323,6 +520,11 @@ try
         Check(library.Contains("1.21.1", StringComparison.Ordinal)
             && library.Contains("Create new instance", StringComparison.Ordinal),
             "Library renders optional versions and the create button");
+        Check(library.Contains("aria-label=\"Play Default instance\"", StringComparison.Ordinal)
+            && library.Contains("id=\"play-instance-dialog\"", StringComparison.Ordinal)
+            && library.Contains("Offline play uses this name only on this computer", StringComparison.Ordinal)
+            && library.Contains("Offline username", StringComparison.Ordinal),
+            "Library cards render accessible play controls and explain offline authentication");
         Check(library.Contains("<dialog id=\"create-instance-dialog\" class=\"library-dialog\" aria-labelledby=\"create-instance-title\">")
             && library.Contains("<h2 id=\"create-instance-title\">Create new instance</h2>")
             && library.Contains("<button class=\"library-secondary library-dialog-close\" type=\"button\">Close</button>", StringComparison.Ordinal),
@@ -348,6 +550,19 @@ try
             Check(!(await RenderCardAsync(pack)).Contains("<span>", StringComparison.Ordinal),
                 $"Modpack card safely renders {description} Minecraft versions");
         }
+
+        Check(await componentServices.GetRequiredService<InstanceLaunchCoordinator>()
+                .LaunchAsync(createdInstance, "Player_123"),
+            "Test launch succeeds before rendering the global progress component");
+        var progressMarkup = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var component = await renderer.RenderComponentAsync<DownloadProgressBar>();
+            return component.ToHtmlString();
+        });
+        Check(progressMarkup.Contains("Minecraft started.", StringComparison.Ordinal)
+            && progressMarkup.Contains("value=\"100\"", StringComparison.Ordinal)
+            && progressMarkup.Contains("Minecraft download progress", StringComparison.Ordinal),
+            "Global progress component renders accessible completion status and a full progress bar");
     }
     Console.WriteLine("Modpack card rendering checks passed.");
 
@@ -601,4 +816,70 @@ sealed class TestJSRuntime : IJSRuntime
 
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
         => ValueTask.FromResult(default(TValue)!);
+}
+
+sealed class TestGameRunner : IInstanceGameRunner
+{
+    public Task LaunchAsync(
+        InstanceData instance,
+        string playerName,
+        IProgress<LaunchProgressUpdate> progress,
+        CancellationToken cancellationToken = default)
+    {
+        progress.Report(new LaunchProgressUpdate("DownloadingGame", 50));
+        return Task.CompletedTask;
+    }
+}
+
+sealed class TestJavaDiscovery(IEnumerable<JavaRuntime>? system = null) : IJavaDiscovery
+{
+    private readonly List<JavaRuntime> _system = system?.ToList() ?? [];
+
+    public List<JavaRuntime> Managed { get; set; } = [];
+
+    public Task<List<JavaRuntime>> FindAsync() => Task.FromResult(_system.ToList());
+
+    public Task<List<JavaRuntime>> FindManagedAsync(string directory) => Task.FromResult(Managed.ToList());
+}
+
+sealed class TestManagedJavaInstaller(
+    Func<string, string, IProgress<LaunchProgressUpdate>, CancellationToken, Task<JavaRuntime>> install)
+    : IManagedJavaInstaller
+{
+    public int Calls { get; private set; }
+
+    public Task<JavaRuntime> InstallAsync(
+        string gameVersion,
+        string gameDirectory,
+        IProgress<LaunchProgressUpdate> progress,
+        CancellationToken cancellationToken)
+    {
+        Calls++;
+        return install(gameVersion, gameDirectory, progress, cancellationToken);
+    }
+}
+
+sealed class RecordingProgress<T> : IProgress<T>
+{
+    public List<T> Updates { get; } = [];
+
+    public void Report(T value) => Updates.Add(value);
+}
+
+sealed class ControlledGameRunner(bool blockUntilReleased = false, bool fail = false) : IInstanceGameRunner
+{
+    public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task LaunchAsync(
+        InstanceData instance,
+        string playerName,
+        IProgress<LaunchProgressUpdate> progress,
+        CancellationToken cancellationToken = default)
+    {
+        progress.Report(new LaunchProgressUpdate("DownloadingGame", 35));
+        Started.TrySetResult();
+        if (blockUntilReleased) await Release.Task.WaitAsync(cancellationToken);
+        if (fail) throw new IOException("Expected test failure");
+    }
 }

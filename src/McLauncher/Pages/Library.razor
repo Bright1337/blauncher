@@ -4,6 +4,7 @@
 @inject IInstanceRepository InstanceRepository
 @inject IForgeVersionCatalog ForgeVersionCatalog
 @inject ILoaderVersionCatalog LoaderVersionCatalog
+@inject InstanceLaunchCoordinator LaunchCoordinator
 @inject IJSRuntime JS
 <div class="library-header">
     <p>@T["LibraryInstances"]</p>
@@ -81,6 +82,24 @@
         </div>
     </form>
 </dialog>
+<dialog id="play-instance-dialog" class="library-dialog" aria-labelledby="play-instance-title">
+    <h2 id="play-instance-title">@T["PlayInstance"]</h2>
+    <form class="library-form" @onsubmit="LaunchSelectedInstanceAsync" @onsubmit:preventDefault="true">
+        <p>@T["OfflinePlayInfo"]</p>
+        <div class="library-field">
+            <label for="offline-player-name">@T["OfflineUsername"]</label>
+            <input id="offline-player-name" @bind="_playerName" maxlength="16" autocomplete="off" required />
+        </div>
+        @if (_playNameInvalid)
+        {
+            <p class="library-dialog-error" role="alert">@T["InvalidOfflineUsername"]</p>
+        }
+        <div class="library-dialog-actions">
+            <button class="library-secondary library-dialog-close" type="button" @onclick="ClosePlayDialogAsync">@T["Close"]</button>
+            <button class="library-primary" type="submit" disabled="@LaunchCoordinator.IsBusy">@T["Play"]</button>
+        </div>
+    </form>
+</dialog>
 @if (!_loaded)
 {
     <p class="library-status" role="status" aria-live="polite">@T["LoadingInstances"]</p>
@@ -108,6 +127,10 @@ else if (_result.HasErrors)
             {
                 <span>@version</span>
             }
+            <button class="library-play" type="button" disabled="@LaunchCoordinator.IsBusy"
+                    aria-label="@($"{T["Play"]} {instance.Name}")" @onclick="() => OpenPlayDialogAsync(instance)">
+                @T["Play"]
+            </button>
         </article>
     }
 </div>
@@ -120,6 +143,8 @@ else if (_result.HasErrors)
     private string _instanceName = string.Empty;
     private string _imageUrl = string.Empty;
     private string _selectedLoader = nameof(InstanceLoader.Forge);
+    private InstanceData? _selectedInstance;
+    private string _playerName = string.Empty;
     private string _selectedMinecraftVersion = string.Empty;
     private string _selectedLoaderVersion = string.Empty;
     private CancellationTokenSource? _catalogRequest;
@@ -130,6 +155,7 @@ else if (_result.HasErrors)
     private bool _catalogError;
     private bool _saving;
     private bool _saveError;
+    private bool _playNameInvalid;
 
     private InstanceLoader SelectedLoader => Enum.TryParse<InstanceLoader>(_selectedLoader, out var loader)
         ? loader
@@ -288,6 +314,33 @@ else if (_result.HasErrors)
 
     private Task CloseCreateDialogAsync() =>
         JS.InvokeVoidAsync("libraryDialog.closeCreateInstanceDialog", "create-instance-dialog").AsTask();
+
+    private async Task OpenPlayDialogAsync(InstanceData instance)
+    {
+        _selectedInstance = instance;
+        _playerName = string.Empty;
+        _playNameInvalid = false;
+        await JS.InvokeVoidAsync("libraryDialog.showPlayDialog", "play-instance-dialog");
+    }
+
+    private Task ClosePlayDialogAsync() =>
+        JS.InvokeVoidAsync("libraryDialog.closePlayDialog", "play-instance-dialog").AsTask();
+
+    private async Task LaunchSelectedInstanceAsync()
+    {
+        if (_selectedInstance is null) return;
+        if (!OfflinePlayerName.IsValid(_playerName))
+        {
+            _playNameInvalid = true;
+            return;
+        }
+
+        var instance = _selectedInstance;
+        var playerName = _playerName.Trim();
+        _playNameInvalid = false;
+        await ClosePlayDialogAsync();
+        await LaunchCoordinator.LaunchAsync(instance, playerName);
+    }
 
     private async Task SaveInstanceAsync()
     {

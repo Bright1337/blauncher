@@ -19,4 +19,7 @@ public class InstanceData
 
     [JsonPropertyName("mods")]
     public ModData[] Mods { get; set; } = [];
+
+    [JsonIgnore]
+    public string? GameDirectory { get; set; }
 }
